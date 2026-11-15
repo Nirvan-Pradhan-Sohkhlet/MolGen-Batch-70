@@ -1,0 +1,15 @@
+{
+  "n_binders": 142.8,
+  "validity": 0.269,
+  "uniqueness": 0.9245,
+  "novelty": 0.8316,
+  "drug_like": 0.9258,
+  "mean_qed": 0.6993,
+  "own_tanimoto": 0.3114,
+  "wrong_tanimoto": 0.3118,
+  "random_tanimoto": 0.2039,
+  "own_recovery": 0.0,
+  "wrong_recovery": 0.0,
+  "random_recovery": 0.0,
+  "n_eval_proteins": 10
+}

@@ -1,0 +1,9 @@
+python -m molgen.diagnostics on the fine-tuned checkpoint (loss = mean per-token cross-entropy of the true SMILES)
+
+held-out proteins : 598 pairs: own 0.9695 | wrong 0.9697 | empty 0.9692 | gap (wrong-own) 0.0002
+training proteins : 600 pairs: own 0.8722 | wrong 0.8722 | empty 0.8721 | gap (wrong-own) 0.0000
+=> the model does not use the protein
+
+Stage-1 checkpoint alone, unconditional sampling (400 samples, 100,745 ZINC molecules, 3 epochs):
+T=1.0  top_k=0 : validity 0.282, uniqueness 1.000, drug_like 0.973, mean_qed 0.754
+T=0.8  top_k=20: validity 0.403, uniqueness 1.000, drug_like 0.988, mean_qed 0.787

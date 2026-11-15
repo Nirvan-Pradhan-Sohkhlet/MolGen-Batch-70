@@ -1,0 +1,4 @@
+torch>=2.2
+rdkit>=2023.9
+pandas>=2.0
+numpy>=1.24

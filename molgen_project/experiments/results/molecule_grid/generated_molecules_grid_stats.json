@@ -1,0 +1,13 @@
+{
+  "proteins": [
+    "TYRO3",
+    "LTK",
+    "LCK"
+  ],
+  "sampled": 900,
+  "valid_unique": 147,
+  "novel": 130,
+  "novel_drug_like": 123,
+  "novel_drug_like_ring_sane": 104,
+  "picked": 12
+}

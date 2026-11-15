@@ -1,0 +1,39 @@
+{
+  "_comment": "TEMPLATE for `python -m molgen.merge --config ...`. Paths and column names below are placeholders: open each file and check its header first, because exports differ between releases. Delete the sources you do not have.",
+  "sources": [
+    {
+      "name": "kinase_davis_kiba",
+      "kind": "pairs",
+      "path": "data/kinase_binders.csv",
+      "protein_col": "sequence",
+      "smiles_col": "smiles",
+      "name_col": "protein_name"
+    },
+    {
+      "name": "bindingdb",
+      "kind": "pairs",
+      "path": "data/BindingDB_All.tsv",
+      "sep": "\t",
+      "protein_col": "BindingDB Target Chain Sequence",
+      "smiles_col": "Ligand SMILES",
+      "score_col": "Ki (nM)",
+      "transform": "nM_to_p",
+      "min_score": 7.0
+    },
+    {
+      "name": "chembl_activities",
+      "kind": "pairs",
+      "path": "data/chembl_activities.csv",
+      "protein_col": "target_sequence",
+      "smiles_col": "canonical_smiles",
+      "score_col": "pchembl_value",
+      "min_score": 7.0
+    },
+    {
+      "name": "zinc",
+      "kind": "smiles",
+      "path": "data/zinc_subset.smi",
+      "limit": 1000000
+    }
+  ]
+}
