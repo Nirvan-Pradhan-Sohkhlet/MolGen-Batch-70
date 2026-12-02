@@ -1,0 +1,7 @@
+sampled 1000 strings -> 66 unique valid molecules
+  validity    0.066
+  uniqueness  1.000
+  novelty     1.000
+  drug_like   0.682
+  mean_qed    0.696
+saved annotated candidates to /tmp/claude-0/-home-claude/68a0a0d1-38a2-5084-9dbf-09e7a776ce77/scratchpad/aug/b0.0.cand.csv
