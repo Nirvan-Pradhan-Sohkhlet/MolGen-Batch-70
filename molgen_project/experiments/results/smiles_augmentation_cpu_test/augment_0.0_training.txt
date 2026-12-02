@@ -1,0 +1,4 @@
+device=cpu  params=1,469,620  train=10800 (10800 unconditional)  val=1200  smiles_vocab=52  encoder=scratch  amp=off  grad_accum=1
+epoch    1  train_loss 2.1048  val_loss 1.4849
+epoch    6  train_loss 1.1812  val_loss 1.0758
+best loss 1.0758  checkpoint: /tmp/claude-0/-home-claude/68a0a0d1-38a2-5084-9dbf-09e7a776ce77/scratchpad/aug/b0.0/best.pt

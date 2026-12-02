@@ -1,4 +1,5 @@
-
+"""Tests for the staged pipeline: shared vocabulary, pre-train -> fine-tune, mixing,
+protein dropout, protein-level splits and the dataset merge tool."""
 import contextlib
 import io
 import json

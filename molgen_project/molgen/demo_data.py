@@ -1,4 +1,10 @@
+"""Tiny SYNTHETIC demo dataset, used only to smoke-test the pipeline end to end.
 
+The ligands are real, well-known drug molecules, but the protein sequences are
+RANDOMLY GENERATED placeholders (three fake "targets"); they are NOT the real targets of
+these drugs. Models trained on this data are meaningless chemically. For real results,
+train on BindingDB / ChEMBL / PDBbind exports (see README).
+"""
 from __future__ import annotations
 
 import random

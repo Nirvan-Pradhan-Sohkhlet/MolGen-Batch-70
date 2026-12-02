@@ -1,3 +1,26 @@
+"""Draw a labelled grid of generated molecules from a trained molgen model.
+
+Used for the interim-review slide. Run after `experiments/run_experiment.py` has produced a
+run directory (best.pt, train_smiles.txt and, for staged runs, pretrain/train_smiles.txt):
+
+    python experiments/make_molecule_grid.py --run-dir runs/staged \\
+        --pairs-csv data/kinase_binders.csv --out-dir experiments/results/molecule_grid
+
+Selection (what the grid shows is NOT a random sample):
+  1. sample N molecules for each of a few held-out proteins (same split as run_experiment.py);
+  2. keep molecules that are valid and unique, absent from the training and pre-training sets
+     (exact match only), drug-like by the molgen default filters, and ring-sane (below);
+  3. take up to 12 by descending QED, skipping any molecule with Tanimoto >= 0.5 to one already
+     picked, so the grid shows variety.
+
+Ring-sanity rule: RDKit accepts, and QED does not penalise, some chemically odd rings that the
+model produces. A molecule is rejected if it has a ring of more than 7 atoms, a double or aromatic
+bond inside a 3- or 4-membered ring (cyclopropene, cyclobutadiene, aromatic azetes), or an
+aromatic ring that is not 5- or 6-membered. This is a coarse screen, not a stability check.
+
+Outputs (in --out-dir): generated_molecules_grid.png, generated_molecules_grid.csv and
+generated_molecules_grid_stats.json (counts after each filtering stage).
+"""
 import argparse
 import json
 import os

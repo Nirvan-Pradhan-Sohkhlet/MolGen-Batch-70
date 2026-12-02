@@ -1,4 +1,12 @@
+"""Convert the DAVIS / KIBA kinase datasets (DeepDTA / GraphDTA format) into a
+(sequence, smiles) table of *binders* for molgen.
 
+Usage: python3 -I prepare_dta.py <data_dir_containing davis/ and kiba/> <out_dir>
+
+The affinity matrices are pickles. Unpickling untrusted files can execute code, so a
+restricted Unpickler is used that only allows the three numpy names the files reference
+(verified beforehand with pickletools); anything else raises.
+"""
 import csv
 import io
 import json

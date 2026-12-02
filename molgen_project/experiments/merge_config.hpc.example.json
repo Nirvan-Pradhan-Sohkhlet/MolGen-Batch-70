@@ -1,0 +1,57 @@
+{
+  "_comment": "Realistic config for the HPC run. Check every column name against the header of YOUR download first (head -1 file); each *_col accepts a list of candidates, the first present is used. Ki and Kd are separate sources because BindingDB keeps them in separate columns. Censored values such as '>10000' are dropped automatically. Run prepare_chembl.py first to make data/chembl_pairs.csv.",
+  "sources": [
+    {
+      "name": "kinase_davis_kiba",
+      "kind": "pairs",
+      "path": "data/kinase_binders.csv",
+      "protein_col": "sequence",
+      "smiles_col": "smiles",
+      "name_col": "protein_name"
+    },
+    {
+      "name": "bindingdb_ki",
+      "kind": "pairs",
+      "path": "data/BindingDB_All.tsv",
+      "sep": "\t",
+      "no_quotes": true,
+      "protein_col": ["BindingDB Target Chain Sequence", "BindingDB Target Chain Sequence 1"],
+      "smiles_col": ["Ligand SMILES", "SMILES"],
+      "name_col": ["Target Name", "Target Name Assigned by Curator or DataSource"],
+      "score_col": "Ki (nM)",
+      "transform": "nM_to_p",
+      "min_score": 6.0,
+      "filter_col": ["Target Source Organism According to Curator or DataSource", "Organism"],
+      "filter_contains": "Homo sapiens"
+    },
+    {
+      "name": "bindingdb_kd",
+      "kind": "pairs",
+      "path": "data/BindingDB_All.tsv",
+      "sep": "\t",
+      "no_quotes": true,
+      "protein_col": ["BindingDB Target Chain Sequence", "BindingDB Target Chain Sequence 1"],
+      "smiles_col": ["Ligand SMILES", "SMILES"],
+      "name_col": ["Target Name", "Target Name Assigned by Curator or DataSource"],
+      "score_col": "Kd (nM)",
+      "transform": "nM_to_p",
+      "min_score": 6.0,
+      "filter_col": ["Target Source Organism According to Curator or DataSource", "Organism"],
+      "filter_contains": "Homo sapiens"
+    },
+    {
+      "name": "chembl",
+      "kind": "pairs",
+      "path": "data/chembl_pairs.csv",
+      "protein_col": "sequence",
+      "smiles_col": "smiles",
+      "name_col": "protein_name"
+    },
+    {
+      "name": "zinc",
+      "kind": "smiles",
+      "path": "data/zinc_subset.smi",
+      "limit": 2000000
+    }
+  ]
+}

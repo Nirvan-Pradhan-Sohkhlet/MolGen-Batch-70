@@ -1,4 +1,4 @@
-
+"""Tokenizers and vocabularies for protein sequences (source) and SMILES (target)."""
 from __future__ import annotations
 
 import json

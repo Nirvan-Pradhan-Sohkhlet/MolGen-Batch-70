@@ -17,7 +17,7 @@ protein sequence --> [Transformer encoder] --> [Transformer decoder] --> SMILES
 
 ```bash
 pip install -r requirements.txt
-python -m unittest discover -s tests -v      # 61 tests, ~2 min on CPU
+python -m unittest discover -s tests -v      # 113 tests, ~4 min on CPU (the ESM-2 tests need `transformers`)
 ```
 
 ## Quick start (synthetic demo: verifies the pipeline only)
@@ -109,6 +109,43 @@ What each piece does:
 Limits of the split: proteins are grouped by identical sequence (and, with `--group-by-name`,
 by shared base gene name). Homologous proteins with different names and non-identical sequences
 (for example paralogs) are **not** detected, so a held-out protein can still resemble a training one.
+
+## ESM-2 protein encoder and cluster (HPC) training
+
+The protein encoder can be **ESM-2** (`--encoder esm`) instead of the Transformer trained from
+scratch. ESM-2 is frozen: every protein is embedded once, the embeddings are cached in one file,
+and only the SMILES decoder (plus an optional adapter) is trained. This gives the model protein
+features learned from ~65M sequences, accepts proteins up to 1022 residues (the from-scratch runs
+truncated to 256), and needs only one GPU. Old checkpoints still load unchanged.
+
+```bash
+python -m molgen.train --csv data/kinase_binders.csv --protein-col sequence --smiles-col smiles \
+    --encoder esm --esm-model facebook/esm2_t30_150M_UR50D --esm-cache data/esm_cache.pt \
+    --amp bf16 --grad-accum 2 --num-workers 4 --auto-resume --out runs/esm
+```
+
+**What is verified and what is not.** The unit tests (`tests/test_esm.py`) use a *tiny, randomly
+initialised* ESM-2 of the same Hugging Face class, because the real weights cannot be downloaded in
+the development sandbox. They check tokenisation, padding masks, caching, training, generation,
+resume, the protein-use positive/negative controls and bf16 autocast on CPU. **Not yet verified:**
+real ESM-2 weights (run `experiments/check_esm.py`), any CUDA/GPU path, and whether ESM-2 features
+make the model use the protein. That last point is the research question; read `cond_gap_heldout`
+in `eval_summary.json` after a run. See `hpc/README.md` for the cluster steps and SLURM jobs.
+
+## Controls, baselines and seeds
+
+`experiments/run_experiment.py` reports, for every held-out protein, how close the generated
+molecules are to its known binders (Tanimoto) for the model **and** for four references: another
+protein's molecules (`wrong`), the same model with no protein (`empty`), a no-model baseline that
+copies the binders of the most similar training protein (`neighbor`), and random training molecules.
+`own_minus_wrong`, `own_minus_empty` and `own_minus_neighbor` in `eval_summary.json` are the gaps that
+decide whether protein conditioning adds anything. `--shuffle-proteins` trains a control model on
+randomly re-paired data. `experiments/aggregate_seeds.py` turns several runs (different `--seed`)
+into mean, standard deviation and a 95% interval, or compares two configurations on the same seeds.
+`--smiles-augment P` trains on random SMILES spellings with probability P (off by default: it did not
+improve validity in a small CPU test, 6.6% vs 4.0%; treat it as an ablation). See `molgen/baselines.py`
+and `hpc/README.md`. These controls have only been exercised on tiny synthetic data so far; the
+numbers in the results section above predate them.
 
 ## Real-data experiment: DAVIS + KIBA kinase binders (`experiments/`)
 
@@ -241,10 +278,16 @@ next to the checkpoint.
 | `molgen/demo_data.py` | synthetic smoke-test data |
 | `experiments/prepare_dta.py` | DAVIS/KIBA affinity pickles to a binder table (restricted unpickler) |
 | `experiments/run_experiment.py` | train (optionally staged) and evaluate on held-out proteins with controls |
+| `molgen/protein_encoder.py` | ESM-2 tokenisation, embedder, embedding cache, `ProteinBatch`; `python -m molgen.protein_encoder` builds a cache |
+| `molgen/baselines.py` | k-mer protein similarity, neighbour-copy baseline, shuffled-protein control |
+| `experiments/aggregate_seeds.py` | mean / SD / 95% interval across seeds; paired comparison of two configurations |
+| `experiments/download_esm.py`, `experiments/check_esm.py` | download ESM-2 on a login node; verify the real weights |
+| `hpc/` | cluster setup script, SLURM jobs and guide (`hpc/README.md`) |
 | `molgen/chem.py` (`ring_sane`) | coarse ring screen used by the drug-likeness filter |
+| `experiments/draw_grid_from_csv.py` | draws a grid from the CSV that `molgen.generate` writes (no training data needed); for live demos |
 | `experiments/make_molecule_grid.py` | draws a labelled grid of generated molecules (valid, novel, drug-like, ring-sane, diverse top-QED) for slides |
 | `experiments/merge_config.example.json` | template config for `molgen.merge` (placeholders, check column names) |
-| `tests/test_pipeline.py`, `tests/test_staged.py` | unit and end-to-end tests (core pipeline; staged pipeline and merge tool) |
+| `tests/test_pipeline.py`, `tests/test_staged.py`, `tests/test_esm.py`, `tests/test_eval.py` | unit and end-to-end tests (core pipeline; staged pipeline and merge tool; ESM-2 encoder and cluster features; augmentation, baselines, seed aggregation) |
 
 ## Limitations to state honestly in the report
 
@@ -254,5 +297,7 @@ next to the checkpoint.
 - Quality depends entirely on the amount and quality of the training pairs.
 - **In the experiments run so far, the trained model did not use the protein** (see the results
   section and `molgen.diagnostics`), so protein-specific generation is not demonstrated.
+- The ESM-2 encoder is implemented and tested on a tiny random ESM-2 only; no result with real ESM-2
+  weights exists yet (see the ESM-2 section above).
 - Held-out proteins can still be paralogs of training proteins; only identical sequences and
   shared gene names are grouped.

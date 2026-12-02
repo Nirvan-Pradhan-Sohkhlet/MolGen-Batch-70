@@ -1,4 +1,11 @@
+"""Generate drug-like candidate molecules for a target protein sequence.
 
+Example::
+
+    python -m molgen.generate --checkpoint runs/demo/best.pt \\
+        --protein MKTAYIAKQRQISFVKSHFSRQ --n 200 --temperature 0.9 --top-k 20 \\
+        --out candidates.csv
+"""
 from __future__ import annotations
 
 import argparse
@@ -9,9 +16,9 @@ import pandas as pd
 import torch
 
 from .chem import evaluate_smiles, generation_metrics, is_drug_like
-from .data import NULL_PROTEIN, read_fasta_sequence
+from .data import NULL_PROTEIN, read_fasta_sequence, source_batch
 from .model import ModelConfig, ProteinToSmilesTransformer
-from .tokenizer import Vocab, tokenize_protein
+from .tokenizer import Vocab
 
 
 def load_checkpoint(path: str, device: str = "cpu") -> Tuple[ProteinToSmilesTransformer, Vocab, Vocab]:
@@ -33,10 +40,16 @@ def sample_smiles(
     top_k: int = 0,
     batch_size: int = 64,
     seed: Optional[int] = None,
+    esm_model: Optional[str] = None,
+    esm_cache_path: Optional[str] = None,
 ) -> List[str]:
-    """Sample `n` raw (unvalidated) SMILES strings for one protein sequence."""
+    """Sample `n` raw (unvalidated) SMILES strings for one protein sequence.
+
+    For an ESM-2 checkpoint the protein is embedded with ESM-2 first (once per process: the
+    embedding is cached). `esm_model` overrides the ESM-2 location stored in the checkpoint
+    (for example a local directory on a cluster node without internet); `esm_cache_path` is an
+    optional embedding cache file."""
     device = next(model.parameters()).device
-    src_ids = protein_vocab.encode(tokenize_protein(protein), max_len=model.cfg.max_src_len)
     gen = None
     if seed is not None:
         gen = torch.Generator(device=device)
@@ -46,7 +59,7 @@ def sample_smiles(
     remaining = n
     while remaining > 0:
         b = min(batch_size, remaining)
-        src = torch.tensor([src_ids] * b, dtype=torch.long, device=device)
+        src = source_batch(model.cfg, protein_vocab, [protein] * b, device, esm_model, esm_cache_path)
         ids = model.generate(src, temperature=temperature, top_k=top_k, generator=gen)
         for row in ids.tolist():
             out.append("".join(smiles_vocab.decode(row[1:])))  # row[0] is BOS
@@ -103,6 +116,9 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--no-ring-filter", action="store_true",
                    help="do not reject chemically odd rings (ring_sane); default is to reject them")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--esm-model", help="ESM-2 location (Hugging Face id or local directory); default: the "
+                                       "one stored in the checkpoint. Only used for ESM-2 checkpoints")
+    p.add_argument("--esm-cache", help="protein embedding cache file (ESM-2 checkpoints only)")
     p.add_argument("--reference", help="training SMILES file for novelty (default: train_smiles.txt "
                                        "next to the checkpoint)")
     p.add_argument("--out", default="candidates.csv")
@@ -129,6 +145,7 @@ def main(argv=None) -> None:
         model, protein_vocab, smiles_vocab, protein, args.n,
         temperature=args.temperature, top_k=args.top_k,
         batch_size=args.batch_size, seed=args.seed,
+        esm_model=args.esm_model, esm_cache_path=args.esm_cache,
     )
     ref_path = args.reference or os.path.join(os.path.dirname(os.path.abspath(args.checkpoint)), "train_smiles.txt")
     reference = load_reference(ref_path)

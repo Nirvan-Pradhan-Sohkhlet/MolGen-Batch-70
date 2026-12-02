@@ -1,4 +1,5 @@
-
+"""RDKit-based chemistry utilities: validity, canonicalisation, drug-likeness filters
+and generation metrics."""
 from __future__ import annotations
 
 import os
@@ -87,6 +88,18 @@ def lipinski_violations(props: Dict[str, float]) -> int:
         + (props["hbd"] > 5)
         + (props["hba"] > 10)
     )
+
+
+def randomize_smiles(smiles: str, rng) -> Optional[str]:
+    """A random (non-canonical) SMILES of the same molecule: the atoms are renumbered in a random
+    order drawn from `rng` (anything with .shuffle, e.g. `random` or `random.Random`), then written
+    without canonicalisation. Returns None if `smiles` cannot be parsed. Reproducible given `rng`."""
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        return None
+    order = list(range(mol.GetNumAtoms()))
+    rng.shuffle(order)
+    return Chem.MolToSmiles(Chem.RenumberAtoms(mol, order), canonical=False)
 
 
 def ring_sane(mol: Chem.Mol) -> bool:

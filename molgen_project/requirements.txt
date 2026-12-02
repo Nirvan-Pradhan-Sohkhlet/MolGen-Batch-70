@@ -1,4 +1,6 @@
-torch>=2.2
+torch>=2.3
 rdkit>=2023.9
 pandas>=2.0
 numpy>=1.24
+transformers>=4.40   # ESM-2 protein encoder (optional: only for --encoder esm)
+tabulate>=0.9          # only for experiments/aggregate_seeds.py (markdown tables)

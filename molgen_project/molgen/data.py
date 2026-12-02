@@ -1,4 +1,9 @@
+"""Data loading, cleaning and PyTorch datasets.
 
+Real training data is (protein sequence, ligand SMILES) pairs, e.g. exported from
+BindingDB / ChEMBL / PDBbind. SMILES-only collections (ZINC20, QM9) can be used for
+unconditional pre-training by pairing each molecule with an empty ("null") protein.
+"""
 from __future__ import annotations
 
 import random
@@ -9,7 +14,8 @@ import pandas as pd
 import torch
 from torch.utils.data import Dataset
 
-from .chem import clean_smiles
+from .chem import clean_smiles, randomize_smiles
+from .protein_encoder import ProteinCache, ensure_cache, pad_embeddings
 from .tokenizer import (
     PAD_ID,
     Vocab,
@@ -204,12 +210,23 @@ def build_smiles_vocab(pairs: Sequence[Pair]) -> Vocab:
 
 
 class PairDataset(Dataset):
-    """Pre-encoded (protein ids, SMILES ids) examples.
+    """Pre-encoded (protein, SMILES ids) examples.
+
+    The protein side is a list of amino-acid token ids (from-scratch encoder), or, when
+    `protein_cache` is given (ESM-2 encoder), the cached (L, hidden) embedding matrix of the
+    protein; an empty protein is then an (0, hidden) matrix.
 
     protein_dropout: probability that an example is served with an EMPTY protein instead
     of its real one (re-drawn on every access, so each epoch differs). This keeps the
     unconditional pathway trained during fine-tuning and acts as conditioning dropout.
-    Use only on the training set."""
+    Use only on the training set.
+
+    augment_smiles: probability that the target SMILES is served as a RANDOM (non-canonical)
+    writing of the same molecule instead of the canonical one (re-drawn on every access). A
+    standard way to make SMILES models more robust and more valid: the model sees many spellings
+    of each molecule and cannot lean on one fixed atom order. A random writing that is longer than
+    max_tgt_len or uses a token outside the vocabulary is replaced by the canonical SMILES.
+    Use only on the training set; evaluation and novelty checks always use canonical SMILES."""
 
     def __init__(
         self,
@@ -220,15 +237,29 @@ class PairDataset(Dataset):
         max_tgt_len: int,
         protein_dropout: float = 0.0,
         seed: int = 0,
+        protein_cache: Optional[ProteinCache] = None,
+        augment_smiles: float = 0.0,
     ):
         if not 0.0 <= protein_dropout <= 1.0:
             raise ValueError("protein_dropout must be in [0, 1]")
+        if not 0.0 <= augment_smiles <= 1.0:
+            raise ValueError("augment_smiles must be in [0, 1]")
         self.protein_dropout = protein_dropout
+        self.augment_smiles = augment_smiles
+        self._smiles_vocab, self._max_tgt_len = smiles_vocab, max_tgt_len
+        self.raw_smiles: List[str] = []
         self._rng = random.Random(seed)
-        self._null_src = protein_vocab.encode([], max_len=max_src_len)
-        self.items: List[Tuple[List[int], List[int]]] = []
+        self.protein_cache = protein_cache
+        if protein_cache is None:
+            self._null_src = protein_vocab.encode([], max_len=max_src_len)
+        else:
+            self._null_src = protein_cache.fetch("")
+        self.items: list = []
         for p in pairs:
-            src = protein_vocab.encode(tokenize_protein(p.protein), max_len=max_src_len)
+            if protein_cache is None:
+                src = protein_vocab.encode(tokenize_protein(p.protein), max_len=max_src_len)
+            else:
+                src = protein_cache.fetch(p.protein)  # KeyError if the protein was never embedded
             tgt_tokens = tokenize_smiles(p.smiles)
             if len(tgt_tokens) + 2 > max_tgt_len:
                 raise ValueError(
@@ -237,14 +268,33 @@ class PairDataset(Dataset):
                 )
             tgt = smiles_vocab.encode(tgt_tokens)
             self.items.append((src, tgt))
+            self.raw_smiles.append(p.smiles)
 
     def __len__(self) -> int:
         return len(self.items)
 
-    def __getitem__(self, idx: int) -> Tuple[List[int], List[int]]:
+    def _random_target(self, idx: int, rng) -> Optional[List[int]]:
+        aug = randomize_smiles(self.raw_smiles[idx], rng)
+        if aug is None:
+            return None
+        try:
+            tokens = tokenize_smiles(aug)
+        except ValueError:
+            return None
+        if len(tokens) + 2 > self._max_tgt_len or not self._smiles_vocab.covers(tokens):
+            return None
+        return self._smiles_vocab.encode(tokens)
+
+    def __getitem__(self, idx: int):
         src, tgt = self.items[idx]
-        if self.protein_dropout > 0.0 and self._rng.random() < self.protein_dropout:
-            return self._null_src, tgt
+        if self.protein_dropout > 0.0 or self.augment_smiles > 0.0:
+            # DataLoader workers each get their own seeded global `random` state; the dataset's own
+            # generator would repeat the same draws in every worker.
+            rng = random if torch.utils.data.get_worker_info() is not None else self._rng
+            if self.augment_smiles > 0.0 and rng.random() < self.augment_smiles:
+                tgt = self._random_target(idx, rng) or tgt
+            if self.protein_dropout > 0.0 and rng.random() < self.protein_dropout:
+                return self._null_src, tgt
         return src, tgt
 
 
@@ -256,6 +306,32 @@ def _pad(seqs: Sequence[Sequence[int]]) -> torch.Tensor:
     return out
 
 
-def collate(batch: Sequence[Tuple[List[int], List[int]]]) -> Tuple[torch.Tensor, torch.Tensor]:
+def collate(batch):
+    """Pad a batch. `src` becomes a LongTensor (token ids) or, for cached ESM-2 embeddings, a
+    ProteinBatch; `tgt` is always a LongTensor."""
     src, tgt = zip(*batch)
+    if isinstance(src[0], torch.Tensor):
+        return pad_embeddings(src), _pad(tgt)
     return _pad(src), _pad(tgt)
+
+
+def source_batch(model_cfg, protein_vocab: Vocab, sequences: Sequence[str], device=None,
+                 esm_model: Optional[str] = None, esm_cache_path: Optional[str] = None):
+    """The model's `src` input for a list of protein strings (an empty string = no protein).
+
+    From-scratch encoder: a padded LongTensor of amino-acid ids. ESM-2 encoder: a ProteinBatch
+    built from the process-wide embedding cache (ESM-2 is loaded and run only for proteins not
+    yet cached). `esm_model` overrides the model name stored in the checkpoint, for example a
+    local directory on a cluster without internet access."""
+    if model_cfg.encoder_type == "scratch":
+        ids = [protein_vocab.encode(tokenize_protein(s), max_len=model_cfg.max_src_len) for s in sequences]
+        out = _pad(ids)
+    else:
+        name = esm_model or model_cfg.esm_name
+        cache = ensure_cache(name, sequences, cache_path=esm_cache_path, device=str(device) if device else None,
+                             verbose=False)
+        if cache.hidden != model_cfg.esm_dim:
+            raise ValueError(f"ESM-2 model {name!r} has hidden size {cache.hidden}, but this checkpoint "
+                             f"was trained with hidden size {model_cfg.esm_dim}")
+        out = pad_embeddings([cache.fetch(s) for s in sequences])
+    return out.to(device) if device is not None else out

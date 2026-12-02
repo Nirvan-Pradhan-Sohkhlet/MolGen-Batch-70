@@ -1,4 +1,4 @@
-
+"""Protein-sequence -> SMILES encoder/decoder Transformer."""
 from __future__ import annotations
 
 import math
@@ -8,6 +8,7 @@ from typing import Dict, Optional
 import torch
 import torch.nn as nn
 
+from .protein_encoder import ProteinBatch
 from .tokenizer import BOS_ID, EOS_ID, PAD_ID, UNK_ID
 
 
@@ -23,6 +24,13 @@ class ModelConfig:
     dropout: float = 0.1
     max_src_len: int = 512
     max_tgt_len: int = 128
+    # Protein encoder. "scratch": token embedding + a Transformer encoder trained from random
+    # initialisation (src is a LongTensor of amino-acid ids). "esm": frozen ESM-2 embeddings
+    # computed outside the model (src is a ProteinBatch); only a LayerNorm+Linear projection and
+    # `num_encoder_layers` adapter layers (0 = none) are trained. See molgen/protein_encoder.py.
+    encoder_type: str = "scratch"
+    esm_name: str = ""
+    esm_dim: int = 0
 
     def to_dict(self) -> Dict:
         return asdict(self)
@@ -56,9 +64,19 @@ class ProteinToSmilesTransformer(nn.Module):
         self.cfg = cfg
         self.scale = math.sqrt(cfg.d_model)
 
-        self.src_emb = nn.Embedding(cfg.src_vocab_size, cfg.d_model, padding_idx=PAD_ID)
+        if cfg.encoder_type not in ("scratch", "esm"):
+            raise ValueError(f"encoder_type must be 'scratch' or 'esm', got {cfg.encoder_type!r}")
+        self.use_esm = cfg.encoder_type == "esm"
+        if self.use_esm and cfg.esm_dim <= 0:
+            raise ValueError("encoder_type='esm' needs esm_dim (the ESM-2 hidden size)")
+        if not self.use_esm:
+            self.src_emb = nn.Embedding(cfg.src_vocab_size, cfg.d_model, padding_idx=PAD_ID)
+            self.src_pos = PositionalEncoding(cfg.d_model, cfg.max_src_len)
+        else:
+            self.src_proj = nn.Sequential(nn.LayerNorm(cfg.esm_dim), nn.Linear(cfg.esm_dim, cfg.d_model))
+            # learned stand-in for an empty protein (unconditional / protein-dropout examples)
+            self.null_memory = nn.Parameter(torch.zeros(cfg.d_model))
         self.tgt_emb = nn.Embedding(cfg.tgt_vocab_size, cfg.d_model, padding_idx=PAD_ID)
-        self.src_pos = PositionalEncoding(cfg.d_model, cfg.max_src_len)
         self.tgt_pos = PositionalEncoding(cfg.d_model, cfg.max_tgt_len)
         self.drop = nn.Dropout(cfg.dropout)
 
@@ -71,10 +89,15 @@ class ProteinToSmilesTransformer(nn.Module):
             activation="gelu", batch_first=True, norm_first=True,
         )
         # enable_nested_tensor=False: nested tensors are incompatible with norm_first=True
-        self.encoder = nn.TransformerEncoder(
-            enc_layer, cfg.num_encoder_layers,
-            norm=nn.LayerNorm(cfg.d_model), enable_nested_tensor=False,
-        )
+        if cfg.num_encoder_layers > 0:
+            self.encoder = nn.TransformerEncoder(
+                enc_layer, cfg.num_encoder_layers,
+                norm=nn.LayerNorm(cfg.d_model), enable_nested_tensor=False,
+            )
+        elif self.use_esm:
+            self.encoder = None  # ESM-2 features go straight to cross-attention after the projection
+        else:
+            raise ValueError("the from-scratch encoder needs num_encoder_layers >= 1")
         self.decoder = nn.TransformerDecoder(
             dec_layer, cfg.num_decoder_layers, norm=nn.LayerNorm(cfg.d_model)
         )
@@ -87,12 +110,31 @@ class ProteinToSmilesTransformer(nn.Module):
                 nn.init.xavier_uniform_(p)
         # keep the padding embeddings at zero after xavier init
         with torch.no_grad():
-            self.src_emb.weight[PAD_ID].zero_()
+            if not self.use_esm:
+                self.src_emb.weight[PAD_ID].zero_()
+            else:
+                nn.init.normal_(self.null_memory, std=0.02)
             self.tgt_emb.weight[PAD_ID].zero_()
 
     # ------------------------------------------------------------------ components
-    def encode(self, src: torch.Tensor, src_pad_mask: torch.Tensor) -> torch.Tensor:
-        x = self.drop(self.src_pos(self.src_emb(src) * self.scale))
+    def src_mask(self, src) -> torch.Tensor:
+        """Boolean padding mask (True = ignore) for a LongTensor of ids or a ProteinBatch."""
+        return src.pad_mask if isinstance(src, ProteinBatch) else src.eq(PAD_ID)
+
+    def encode(self, src, src_pad_mask: torch.Tensor) -> torch.Tensor:
+        if self.use_esm:
+            if not isinstance(src, ProteinBatch):
+                raise TypeError("this model uses ESM-2 embeddings: pass a ProteinBatch "
+                                "(see molgen.data.source_batch), not token ids")
+            x = self.src_proj(src.emb.to(self.out.weight.dtype))
+            # an empty protein is represented by one learned vector at position 0
+            first = torch.where(src.is_null.view(-1, 1), self.null_memory.to(x.dtype).expand(x.size(0), -1), x[:, 0])
+            x = torch.cat([first.unsqueeze(1), x[:, 1:]], dim=1)
+            x = self.drop(x)
+        else:
+            x = self.drop(self.src_pos(self.src_emb(src) * self.scale))
+        if self.encoder is None:
+            return x
         return self.encoder(x, src_key_padding_mask=src_pad_mask)
 
     def decode(
@@ -109,8 +151,8 @@ class ProteinToSmilesTransformer(nn.Module):
         )
         return self.out(h)
 
-    def forward(self, src: torch.Tensor, tgt_in: torch.Tensor) -> torch.Tensor:
-        src_pad_mask = src.eq(PAD_ID)
+    def forward(self, src, tgt_in: torch.Tensor) -> torch.Tensor:
+        src_pad_mask = self.src_mask(src)
         memory = self.encode(src, src_pad_mask)
         return self.decode(tgt_in, memory, src_pad_mask)
 
@@ -118,7 +160,7 @@ class ProteinToSmilesTransformer(nn.Module):
     @torch.no_grad()
     def generate(
         self,
-        src: torch.Tensor,
+        src,
         max_len: Optional[int] = None,
         temperature: float = 1.0,
         top_k: int = 0,
@@ -134,7 +176,7 @@ class ProteinToSmilesTransformer(nn.Module):
             max_len = min(max_len or self.cfg.max_tgt_len, self.cfg.max_tgt_len)
             batch = src.size(0)
             device = src.device
-            src_pad_mask = src.eq(PAD_ID)
+            src_pad_mask = self.src_mask(src)
             memory = self.encode(src, src_pad_mask)
 
             ys = torch.full((batch, 1), BOS_ID, dtype=torch.long, device=device)
