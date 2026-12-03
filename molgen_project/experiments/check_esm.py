@@ -5,7 +5,7 @@ before any long job (the unit tests use a tiny random model, so they cannot chec
 
 Checks: (1) molgen's built-in tokenisation equals the official Hugging Face tokenizer, (2) the
 embeddings are finite with the expected shape, (3) an embedding does not change when the protein
-is batched with a longer one (padding handled correctly), (4) different proteins get clearly
+is batched with a longer one (padding handled correctly; exact in float32, near-parallel in bf16), (4) different proteins get clearly
 different embeddings. Exits non-zero if a check fails.
 """
 import argparse
@@ -54,13 +54,26 @@ def main():
     print(f"[{'ok' if finite_ok else 'FAIL'}] values are finite (float16 storage did not overflow)")
     ok &= shape_ok and finite_ok
 
+    # Padding check. The test is done in full float32 (autocast off), where padding must change
+    # nothing (< 1e-3). With bf16 autocast on a GPU, rounding alone moves values by ~1e-2..1e-1
+    # (bf16 keeps ~3 digits and ESM-2 has some large activations), so there we only require that
+    # every residue vector stays almost parallel (cosine > 0.999); a padding bug would break that.
     short = SEQS["SRC"]
-    alone = emb.embed([short])[short].float()
-    batched = emb.embed(list(SEQS.values()), batch_size=2)[short].float()
+    emb32 = EsmEmbedder(args.esm_model, args.device, autocast=False)
+    alone = emb32.embed([short])[short].float()
+    batched = emb32.embed(list(SEQS.values()), batch_size=2)[short].float()
     diff = float((alone - batched).abs().max())
-    pad_ok = diff < 5e-2
-    print(f"[{'ok' if pad_ok else 'FAIL'}] batching with a longer protein changes the embedding by {diff:.4f}")
+    pad_ok = diff < 1e-3
+    print(f"[{'ok' if pad_ok else 'FAIL'}] float32: batching with a longer protein changes the embedding by {diff:.2e}")
     ok &= pad_ok
+    if emb.autocast:
+        alone_a = emb.embed([short])[short].float()
+        batched_a = emb.embed(list(SEQS.values()), batch_size=2)[short].float()
+        cos_min = float(torch.nn.functional.cosine_similarity(alone_a, batched_a, dim=1).min())
+        amp_ok = cos_min > 0.999
+        print(f"[{'ok' if amp_ok else 'FAIL'}] bf16 autocast: lowest per-residue cosine alone vs batched = {cos_min:.5f} "
+              f"(max abs difference {float((alone_a - batched_a).abs().max()):.4f} is rounding noise)")
+        ok &= amp_ok
 
     a, b = (out[s].float().mean(0) for s in SEQS.values())
     cos = float(torch.nn.functional.cosine_similarity(a, b, dim=0))

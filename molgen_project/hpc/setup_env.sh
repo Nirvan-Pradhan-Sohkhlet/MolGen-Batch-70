@@ -5,7 +5,7 @@ set -euo pipefail
 # module load python/3.11 cuda/12.1        # <- site specific; ask the HPC admins or run `module avail`
 
 cd "$(dirname "$0")/.."
-python3 -m venv .venv
+python3 -m virtualenv .venv
 source .venv/bin/activate
 pip install --upgrade pip
 
