@@ -3,6 +3,15 @@ venv/
 env/
 __pycache__/
 *.pyc
+.pytest_cache/
+
+*.pt
+*.pth
+*.safetensors
+*.ckpt
 .env
 .env.*
 .ipynb_checkpoints/
+
+#logs
+*.log
