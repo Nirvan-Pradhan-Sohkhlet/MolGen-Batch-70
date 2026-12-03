@@ -1,15 +1,17 @@
-# Virtual environments
-.venv/
+﻿.venv/
 venv/
 env/
-
-# Python cache
-_pycache_/
+__pycache__/
 *.pyc
+.pytest_cache/
 
-# Environment variables
+*.pt
+*.pth
+*.safetensors
+*.ckpt
 .env
 .env.*
-
-# Jupyter
 .ipynb_checkpoints/
+
+#logs
+*.log
