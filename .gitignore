@@ -1,17 +1,37 @@
-﻿.venv/
-venv/
-env/
+﻿# Python environments (no trailing slash, so the .venv symlink is ignored too)
+.venv
+venv
 __pycache__/
 *.pyc
+.ipynb_checkpoints/
 .pytest_cache/
 
+# Secrets
+.env
+*.token
+.git-credentials
+
+# Datasets (large, downloaded separately)
+/data/
+/molgen_project/data/
+*.db
+*.sqlite
+*.smi
+*.smiles
+
+# Model weights and checkpoints
 *.pt
 *.pth
-*.safetensors
 *.ckpt
-.env
-.env.*
-.ipynb_checkpoints/
+*.safetensors
+*.bin
 
-#logs
+# Logs and archives
 *.log
+nohup.out
+*.tgz
+*.tar.gz
+*.zip
+
+# Big run files (keep the small result JSON/CSV files)
+**/train_smiles.txt
