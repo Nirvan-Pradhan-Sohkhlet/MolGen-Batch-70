@@ -34,4 +34,4 @@ nohup.out
 *.zip
 
 # Big run files (keep the small result JSON/CSV files)
-runs/**/train_smiles.txt
+**/train_smiles.txt
