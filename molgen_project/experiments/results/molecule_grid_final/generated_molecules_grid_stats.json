@@ -1,0 +1,13 @@
+{
+  "proteins": [
+    "Neuromedin-K receptor",
+    "Retinal dehydrogenase 2",
+    "Adenosine receptor A2a"
+  ],
+  "sampled": 900,
+  "valid_unique": 865,
+  "novel": 782,
+  "novel_drug_like": 517,
+  "novel_drug_like_ring_sane": 514,
+  "picked": 12
+}

@@ -35,3 +35,5 @@ nohup.out
 
 # Big run files (keep the small result JSON/CSV files)
 **/train_smiles.txt
+*.tsv
+*.sdf
