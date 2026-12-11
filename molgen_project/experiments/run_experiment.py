@@ -205,11 +205,14 @@ def main():
     train_set = {l.strip() for l in open(os.path.join(args.out, "train_smiles.txt")) if l.strip()} | pre_set
     train_list = sorted(train_set)
 
-    eval_prots = []
+    eval_prots, used_names = [] , {}
     for seq, g in test_df.groupby("sequence"):
         binders = sorted({c for c in map(clean_smiles, g["smiles"]) if c})
         if len(binders) >= 20:
-            name = g["protein_name"].iloc[0] or f"protein_{len(eval_prots)}"
+            base = g["protein_name"].iloc[0] or f"protein_{len(eval_prots)}"
+            # results are keyed by name: different sequences sharing a name (orthologs, mutants) must not collide
+            used_names[base] = used_names.get(base, 0) + 1
+            name = base if used_names[base] == 1 else f"{base}_{used_names[base]}"
             eval_prots.append((name, seq, binders))
     random.Random(args.seed).shuffle(eval_prots)
     eval_prots = eval_prots[: args.n_eval_proteins]

@@ -1,0 +1,13 @@
+protein,smiles,qed,sa_score,mol_wt,logp,hbd,hba,tpsa,lipinski_violations
+Adenosine receptor A2a,CC(C)c1nc2cc(F)c(Cl)cc2c(=O)n1C[C@@H]1CCNC1,0.944,2.999,323.799,2.922,1,3,46.92,0
+Adenosine receptor A2a,CNC(=O)C[C@@H]1CCCCN1C(=O)c1cccc(Cl)c1,0.931,2.439,294.782,2.471,1,2,49.41,0
+Adenosine receptor A2a,CCCc1cc(C(=O)NC2C[C@@H]3CCC[C@@H](C2)N3C)no1,0.925,3.895,291.395,2.372,1,4,58.37,0
+Adenosine receptor A2a,CCCCn1c(=O)n(C)c(=O)c2[nH]c(C34CC5CC(CC(C5)C3)C4)nc21,0.915,3.925,356.47,2.691,1,3,72.68,0
+Retinal dehydrogenase 2,O=c1c(Cl)c(O)ccn1Cc1cc(F)ccc1F,0.912,2.34,271.65,2.534,1,2,42.23,0
+Neuromedin-K receptor,O=C1CCC2(CN(CCc3nc4cc(Cl)ccc4[nH]3)C2)N1,0.908,3.237,304.781,1.723,2,3,61.02,0
+Retinal dehydrogenase 2,CCC(C(=O)O)c1ccc(Cl)c(-c2cccc(C#N)c2)c1,0.907,2.58,299.757,4.457,1,2,61.09,0
+Adenosine receptor A2a,CCOC(=O)Nc1ccnc(Nc2cccc(Cl)c2)n1,0.902,2.043,292.726,3.442,2,5,76.14,0
+Neuromedin-K receptor,CC(=O)N(CC(C)N1CCC(O)(c2ccccc2)CC1)c1ccccc1,0.897,2.81,352.478,3.412,1,3,43.78,0
+Retinal dehydrogenase 2,O=C(O)CC1CCCc2c(-c3ccccc3)cc3c(c21)NCC3,0.892,3.121,307.393,4.216,2,2,49.33,0
+Adenosine receptor A2a,CCCCn1c(=O)c2nc(C3CCCC3)[nH]c2n(CCC)c1=O,0.89,2.647,318.421,2.754,1,3,72.68,0
+Retinal dehydrogenase 2,CCC(=O)C1=C(O)C(=O)N(c2ccc(C)cc2)C1,0.887,2.469,245.278,2.133,1,3,57.61,0
