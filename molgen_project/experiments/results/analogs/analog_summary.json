@@ -1,0 +1,14 @@
+{
+  "threshold": 0.5,
+  "n_proteins": 38,
+  "n_samples_per_protein": 500,
+  "mean_hit_rate_own": 0.011325233315876263,
+  "mean_hit_rate_wrong_protein": 0.0011546633124726883,
+  "mean_hit_rate_no_protein": 0.001258841865483755,
+  "total_hits_own": 159,
+  "proteins_with_a_hit": 15,
+  "proteins_own_best_beats_both_controls": 20,
+  "mean_best_tanimoto_own": 0.48098106316231914,
+  "mean_best_tanimoto_wrong": 0.3790088113229657,
+  "mean_best_tanimoto_empty": 0.43089508124854486
+}
