@@ -185,8 +185,12 @@ def load_smiles_set(paths: Iterable[str]) -> Set[str]:
 # ----------------------------------------------------------------------------- pipeline
 def build_external_test(df: pd.DataFrame, train_sequences: Iterable[str], exclude_smiles: Set[str],
                         similarity_threshold: float = 0.5, min_binders: int = 20,
-                        collapse: bool = True) -> (pd.DataFrame, Dict):
-    """Apply the leakage controls to BindingDB pairs. Returns (test pairs, report)."""
+                        collapse: bool = True, remove_train_proteins: bool = True) -> (pd.DataFrame, Dict):
+    """Apply the leakage controls to BindingDB pairs. Returns (test pairs, report).
+
+    remove_train_proteins=False keeps proteins that are also in the training data (tier B, "seen
+    proteins, unseen ligands"): the ligand exclusion still applies, so the test then asks whether the
+    model proposes new chemotypes for known targets, not whether it generalises to new proteins."""
     report: Dict = {"input_pairs": int(len(df)), "input_proteins": int(df["sequence"].nunique())}
     train_seqs = sorted(set(train_sequences))
     prots = sorted(df["sequence"].unique())
@@ -195,9 +199,11 @@ def build_external_test(df: pd.DataFrame, train_sequences: Iterable[str], exclud
     train_set = set(train_seqs)
     identical = {p for p in prots if p in train_set}
     too_similar = {p for p in prots if sim[p] >= similarity_threshold} - identical
-    df = df[~df["sequence"].isin(identical | too_similar)]
-    report.update(proteins_removed_identical_to_train=len(identical),
-                  proteins_removed_similar_to_train=len(too_similar),
+    if remove_train_proteins:
+        df = df[~df["sequence"].isin(identical | too_similar)]
+    report.update(proteins_identical_to_train=len(identical),
+                  proteins_similar_to_train=len(too_similar),
+                  train_proteins_removed=bool(remove_train_proteins),
                   similarity_threshold=similarity_threshold,
                   proteins_after_protein_filter=int(df["sequence"].nunique()))
 
@@ -211,7 +217,7 @@ def build_external_test(df: pd.DataFrame, train_sequences: Iterable[str], exclud
     report.update(min_binders=min_binders, proteins_with_enough_binders=len(keep))
 
     if collapse and len(keep):
-        order = list(counts[list(keep)].sort_values(ascending=False, kind="stable").index)
+        order = sorted(keep, key=lambda q: (-int(counts[q]), q))  # most binders first; ties by sequence (deterministic)
         representatives = set(collapse_similar(order, similarity_threshold))
         report["proteins_removed_as_near_duplicates"] = len(keep) - len(representatives)
         df = df[df["sequence"].isin(representatives)]
@@ -255,6 +261,9 @@ def main(argv=None) -> None:
     ap.add_argument("--similarity-threshold", type=float, default=0.5)
     ap.add_argument("--min-binders", type=int, default=20)
     ap.add_argument("--keep-redundant", action="store_true", help="do not collapse near-duplicate test proteins")
+    ap.add_argument("--keep-train-proteins", action="store_true",
+                    help="tier B: keep proteins that are also in training (their binders are still "
+                         "filtered for ligand overlap); tests new chemotypes for known targets, NOT new proteins")
     ap.add_argument("--chunksize", type=int, default=200_000)
     a = ap.parse_args(argv)
 
@@ -265,7 +274,8 @@ def main(argv=None) -> None:
     exclude = load_smiles_set(a.exclude_ligands)
     print(f"{len(train_seqs)} training proteins, {len(exclude)} ligands to exclude")
     test_df, report = build_external_test(df, train_seqs, exclude, a.similarity_threshold,
-                                          a.min_binders, not a.keep_redundant)
+                                          a.min_binders, not a.keep_redundant,
+                                          remove_train_proteins=not a.keep_train_proteins)
     report.update(load=load_stats, measures=a.measures, min_p=a.min_p, organism=a.organism,
                   exclude_source=a.exclude_source, single_chain=not a.allow_multichain)
     os.makedirs(a.out_dir, exist_ok=True)

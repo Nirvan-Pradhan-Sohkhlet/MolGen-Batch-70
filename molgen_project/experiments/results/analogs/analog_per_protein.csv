@@ -1,0 +1,39 @@
+protein,n_known_binders,n_generated,hit_rate_own,hit_rate_wrong,hit_rate_empty,hits_own,best_tanimoto_own,best_tanimoto_wrong,best_tanimoto_empty
+Adenosine receptor A2a,598,432,0.0764,0.0351,0.0023,33,0.7733,0.7826,0.6056
+Adenosine receptor A2b,379,456,0.0022,0.0,0.0023,1,0.5102,0.3407,0.6056
+Fibroblast growth factor receptor 1,336,392,0.0,0.0,0.0,0,0.4375,0.3152,0.3737
+Apoptosis regulator Bcl-2,326,450,0.0156,0.0,0.0,7,0.7188,0.4112,0.2946
+Bromodomain-containing protein 4 [58-164],259,442,0.0045,0.0,0.0,2,0.6923,0.3714,0.3951
+Mixed lineage kinase domain-like protein,208,449,0.0,0.0,0.0,0,0.3913,0.3517,0.3211
+D(2) dopamine receptor,193,429,0.0023,0.0,0.0,1,0.6567,0.3784,0.4079
+Bromodomain-containing protein 4 [348-457],189,434,0.0023,0.0,0.0023,1,0.5294,0.3182,0.5625
+Glucocorticoid receptor,181,446,0.0,0.0,0.0,0,0.425,0.4051,0.3107
+Cyclin-dependent kinase 6/G1/S-specific cyclin-D3,174,460,0.0,0.0021,0.0,0,0.3483,0.5227,0.4945
+Signal transducer and activator of transcription 6,149,469,0.0,0.0,0.0,0,0.3263,0.2976,0.3061
+D(3) dopamine receptor,125,438,0.0,0.0,0.0,0,0.4493,0.4038,0.3214
+Synaptic vesicular amine transporter,98,473,0.0,0.0,0.0,0,0.2973,0.2717,0.3077
+B-cell lymphoma 6 protein [1-129]/Nuclear receptor corepressor 2 [1414-1429],94,459,0.0,0.0,0.0,0,0.2143,0.2339,0.2816
+Somatostatin receptor type 1,72,456,0.0351,0.0022,0.0114,16,0.7353,0.5,0.8025
+VIP peptides_2,72,449,0.0,0.0022,0.0,0,0.3691,0.547,0.4957
+Cell division control protein 42 homolog,71,456,0.0,0.0,0.0,0,0.4706,0.3718,0.3704
+Poly [ADP-ribose] polymerase 1,69,461,0.0,0.0,0.0,0,0.3418,0.3378,0.3448
+D(1A) dopamine receptor,65,453,0.0,0.0,0.0,0,0.4821,0.3088,0.3099
+Somatostatin receptor type 4,58,447,0.0291,0.0022,0.0114,13,0.971,0.6,0.8025
+D(4) dopamine receptor,53,447,0.0067,0.0,0.0,3,0.7231,0.463,0.3229
+VIP peptides,53,464,0.0,0.0,0.0,0,0.2429,0.371,0.4622
+Collagenase ColG,51,297,0.2121,0.0,0.0023,63,0.8364,0.3544,0.6
+Kinesin-like protein KIF18A,51,484,0.0,0.0,0.0,0,0.2809,0.3053,0.3
+Cyclin-dependent kinase 2/G1/S-specific cyclin-E1,47,463,0.0,0.0,0.0,0,0.375,0.2386,0.2955
+Glucagon-like peptide 1 receptor,46,361,0.0,0.0,0.0,0,0.2574,0.2952,0.2857
+"Stimulator of interferon genes protein [155-341,H232R]",45,456,0.0,0.0,0.0,0,0.236,0.2193,0.2376
+Pituitary adenylate cyclase-activating polypeptide,42,463,0.0043,0.0,0.0,2,0.5463,0.2717,0.4597
+Histamine H4 receptor,38,462,0.0022,0.0,0.0,1,0.5918,0.3333,0.4444
+Carbonic anhydrase 9,34,413,0.0073,0.0,0.0023,3,0.5556,0.4474,0.5238
+Norepinephrine transporter,34,469,0.0,0.0,0.0023,0,0.3654,0.2951,0.6923
+Progonadoliberin-1,34,476,0.0,0.0,0.0023,0,0.4333,0.458,0.5234
+E3 ubiquitin-protein ligase TRIM21,30,463,0.0,0.0,0.0,0,0.2794,0.2805,0.36
+Promotilin,27,458,0.0044,0.0,0.0,2,0.562,0.4876,0.4769
+Glutamine cyclotransferase-related protein,26,475,0.0,0.0,0.0,0,0.3529,0.3548,0.3425
+Gastrin-releasing peptide receptor,24,424,0.0259,0.0,0.0046,11,0.6737,0.3692,0.52
+Baculoviral IAP repeat-containing protein 3 [236-342],22,456,0.0,0.0,0.0,0,0.3516,0.3214,0.2755
+Cholecystokinin,21,489,0.0,0.0,0.0046,0,0.4737,0.4667,0.5376
