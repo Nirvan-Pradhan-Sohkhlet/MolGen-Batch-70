@@ -1,17 +1,24 @@
-"""Generate molecules for ONE protein sequence you supply and score them, after checking that the
-protein is not similar to anything the model was trained on.
+"""Generate molecules for one or MANY protein sequences you supply and score them, after checking that
+each protein is not similar to anything the model was trained on.
 
     python experiments/generate_for_protein.py --run-dir runs/final \\
         --train-csv data/merged_final/pairs_train.csv --esm-model $HOME/models/esm2_150M \\
-        --fasta my_protein.fasta --name MyProtein --out-dir experiments/results/custom_protein
+        --fasta six_unseen_proteins.fasta --out-dir experiments/results/custom_proteins
 
-The protein can be given as --protein SEQUENCE, --fasta FILE, or --random-length N (a random sequence
-with natural amino-acid frequencies; this is NOT a real protein, so ESM-2 sees something unnatural
-and the result mainly shows how the model behaves on unfamiliar input).
+Proteins can be given as --protein SEQUENCE (with --name), --fasta FILE (any number of records),
+--proteins-csv FILE (columns: sequence, optional name) or --random-length N (a random sequence with
+natural amino-acid frequencies; NOT a real protein). The options can be combined.
+
+NOTHING IS EVER OVERWRITTEN. Every protein of every run is appended as one row to a single results file
+(--results-file, default <out-dir>/custom_protein_results.csv; created with a header if it does not exist,
+appended to otherwise), and its molecules/figure go in their own new folder <out-dir>/<name>_<run id>/.
+A protein that fails the similarity gate is also logged (status skipped_similar) so the log is complete;
+it does not count as a scored protein. Run the script as many times as you like to build up the file.
 
 Similarity gate: the 3-mer cosine similarity of the sequence to every training protein is computed
 (the same proxy the leakage controls use). If the highest value is >= --max-similarity (default 0.5)
-the script stops and names the closest training protein; --force runs anyway and marks the result.
+that protein is skipped (and logged) with the closest training protein named; --force runs it anyway and
+marks the result.
 
 Scores (no binding is predicted; these are properties of the generated molecules):
   validity, uniqueness   parse as molecules / distinct among the valid ones
@@ -23,13 +30,20 @@ Everything is also computed for the SAME model with NO protein ("empty"), so you
 protein changed. "sim_to_neighbor_binders" is the mean best Tanimoto of each generated molecule to the
 known binders of the most similar training protein; compare protein vs empty.
 
-Outputs (in --out-dir): custom_protein_summary.json, custom_protein_molecules.csv and
-custom_protein_grid.png (top 12 novel, drug-like molecules by QED, similar ones skipped).
+Outputs:
+  --results-file (one file, append-only)  one row per protein: name, sequence, nearest training protein,
+        similarity, status, every score for the protein (plain names) and for no protein (empty_ prefix),
+        the settings used, the top novel drug-like SMILES with their QED, and the path of the folder below
+  <out-dir>/<name>_<run id>/              custom_protein_summary.json, custom_protein_molecules.csv and
+        custom_protein_grid.png (top 12 novel, drug-like molecules by QED, similar ones skipped)
 """
 import argparse
+import csv
+import datetime
 import json
 import os
 import random
+import re
 import sys
 
 import numpy as np
@@ -43,7 +57,6 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from make_external_test import _kmer_matrix, _vocab  # noqa: E402
 from molgen.chem import evaluate_smiles, is_drug_like  # noqa: E402
-from molgen.data import read_fasta_sequence  # noqa: E402
 from molgen.generate import load_checkpoint, sample_smiles  # noqa: E402
 
 AA = "ACDEFGHIKLMNPQRSTVWY"
@@ -118,88 +131,100 @@ def mean_best_tanimoto(smiles, binders):
     return float(np.mean(vals)) if vals else None
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run-dir", required=True, help="run directory with best.pt and train_smiles.txt")
-    ap.add_argument("--train-csv", required=True, help="pairs_train.csv the model was trained on (sequence, smiles)")
-    g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--protein", help="amino-acid sequence (one letter codes)")
-    g.add_argument("--fasta", help="FASTA file with one sequence")
-    g.add_argument("--random-length", type=int, help="make a random sequence of this length (not a real protein)")
-    ap.add_argument("--name", default="query", help="label used in the outputs")
-    ap.add_argument("--max-similarity", type=float, default=0.5, help="refuse proteins at or above this 3-mer cosine")
-    ap.add_argument("--force", action="store_true", help="run even if the protein is similar to the training set")
-    ap.add_argument("--esm-model", default=None, help="local ESM-2 directory (ESM-conditioned runs)")
-    ap.add_argument("--device", default=None)
-    ap.add_argument("--out-dir", default="experiments/results/custom_protein")
-    ap.add_argument("--n-samples", type=int, default=500)
-    ap.add_argument("--n-molecules", type=int, default=12, help="molecules in the grid image")
-    ap.add_argument("--temperature", type=float, default=0.8)
-    ap.add_argument("--top-k", type=int, default=20)
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--threads", type=int, default=2)
-    a = ap.parse_args()
-    torch.set_num_threads(a.threads)
-    os.makedirs(a.out_dir, exist_ok=True)
-    device = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
+METRIC_KEYS = ["validity", "uniqueness", "novelty", "drug_like", "mean_qed", "mean_sa", "ring_sane",
+               "lipinski_ok", "sim_to_neighbor_binders"]
+RESULT_COLUMNS = (["run_id", "timestamp", "protein_name", "length", "sequence", "status",
+                   "nearest_training_protein", "similarity_to_training", "max_similarity", "similar_to_training"]
+                  + METRIC_KEYS + ["empty_" + k for k in METRIC_KEYS]
+                  + ["n_samples", "temperature", "top_k", "seed", "run_dir", "top_smiles", "top_qed", "output_dir"])
 
+
+def read_fasta_records(path):
+    """[(name, sequence)] for every record of a FASTA file. The name is the header line; a file with no
+    header is one record called 'query'."""
+    recs, name, buf = [], None, []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if name is not None:
+                    recs.append((name, "".join(buf)))
+                name, buf = (line[1:].strip() or f"protein_{len(recs) + 1}"), []
+            else:
+                buf.append(line)
+    if name is not None:
+        recs.append((name, "".join(buf)))
+    elif buf:
+        recs.append(("query", "".join(buf)))
+    return recs
+
+
+def clean_sequence(seq):
+    return "".join(str(seq).split()).upper()
+
+
+def slugify(name, maxlen=40):
+    return (re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_") or "protein")[:maxlen]
+
+
+def append_row(path, row):
+    """Append one row to the results CSV, writing the header only when the file is new. An existing
+    file keeps ITS header (extra keys are dropped, missing ones left empty), so old rows are never touched."""
+    new = not os.path.exists(path) or os.path.getsize(path) == 0
+    columns = RESULT_COLUMNS
+    if not new:
+        with open(path, encoding="utf-8", newline="") as fh:
+            columns = next(csv.reader(fh))
+    with open(path, "a", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
+        if new:
+            w.writeheader()
+        w.writerow({k: ("" if row.get(k) is None else row.get(k)) for k in columns})
+
+
+def collect_queries(a):
+    """All requested proteins as [(name, sequence)], identical sequences dropped."""
+    q = []
     if a.protein:
-        seq = a.protein
-    elif a.fasta:
-        seq = read_fasta_sequence(a.fasta)
-    else:
+        q.append((a.name or "query", a.protein))
+    if a.fasta:
+        q += read_fasta_records(a.fasta)
+    if a.proteins_csv:
+        df = pd.read_csv(a.proteins_csv, dtype=str)
+        if "sequence" not in df.columns:
+            raise SystemExit("--proteins-csv needs a 'sequence' column (and optionally a 'name' column)")
+        for i, r in df.iterrows():
+            nm = r.get("name") if "name" in df.columns and isinstance(r.get("name"), str) else f"protein_{i + 1}"
+            q.append((nm, r["sequence"]))
+    if a.random_length:
         rng = random.Random(a.seed)
-        seq = "".join(rng.choices(AA, weights=AA_FREQ, k=a.random_length))
-        print("NOTE: this is a random sequence, not a real protein. ESM-2 has never seen anything like it, "
-              "so read the scores as 'model on unfamiliar input', not as a prediction for a target.")
-    seq = "".join(seq.split()).upper()
-    bad = sorted(set(seq) - set("ACDEFGHIKLMNPQRSTVWYXBZUO"))
-    if len(seq) < 30 or bad:
-        raise SystemExit(f"not a usable protein sequence (length {len(seq)}, bad characters {bad}); "
-                         "give at least 30 amino acids in one-letter code")
+        for i in range(a.n_random):
+            q.append((f"random_{a.random_length}_{i + 1}",
+                      "".join(rng.choices(AA, weights=AA_FREQ, k=a.random_length))))
+        print("NOTE: random sequences are not real proteins. ESM-2 has never seen anything like them, "
+              "so read their scores as 'model on unfamiliar input', not as a prediction for a target.")
+    out, seen = [], set()
+    for name, seq in q:
+        seq = clean_sequence(seq)
+        if seq in seen:
+            print(f"skipping duplicate sequence ({name})")
+            continue
+        seen.add(seq)
+        out.append((name, seq))
+    return out
 
-    ref_df = pd.read_csv(a.train_csv, dtype=str).dropna(subset=["sequence", "smiles"])
-    sim, nn_name, nn_seq = nearest_training_protein(seq, ref_df)
-    n_train = ref_df["sequence"].nunique()
-    print(f"protein '{a.name}': {len(seq)} residues. Closest of {n_train} training proteins: "
-          f"{nn_name} (3-mer cosine {sim:.3f}; limit {a.max_similarity})")
-    similar = sim >= a.max_similarity
-    if similar and not a.force:
-        print("STOPPED: this protein is similar to a training protein, so a good score would not show "
-              "generalisation. Pick a different protein, or add --force to run anyway (the result is then "
-              "labelled as similar).")
-        sys.exit(2)
-    if similar:
-        print("WARNING: running with --force; the protein is SIMILAR to the training set.")
 
-    model, pv, sv = load_checkpoint(os.path.join(a.run_dir, "best.pt"), device)
-    ref = read_set(os.path.join(a.run_dir, "train_smiles.txt")) | \
-        read_set(os.path.join(a.run_dir, "pretrain", "train_smiles.txt"))
-
-    def gen(protein):
-        return sample_smiles(model, pv, sv, protein, a.n_samples, temperature=a.temperature, top_k=a.top_k,
-                             batch_size=100, seed=a.seed, esm_model=a.esm_model, esm_cache_path=None)
-
-    m_own, ev_own = score(gen(seq), ref)
-    m_empty, ev_empty = score(gen(""), ref)
-    binders = list(ref_df.loc[ref_df["sequence"] == nn_seq, "smiles"].drop_duplicates())[:300]
-    m_own["sim_to_neighbor_binders"] = mean_best_tanimoto([e["smiles"] for e in ev_own], binders)
-    m_empty["sim_to_neighbor_binders"] = mean_best_tanimoto([e["smiles"] for e in ev_empty], binders)
-
-    keys = ["validity", "uniqueness", "novelty", "drug_like", "mean_qed", "mean_sa", "ring_sane",
-            "lipinski_ok", "sim_to_neighbor_binders"]
-    print(f"\n{'metric':26s}{'this protein':>14s}{'no protein':>14s}")
-    for k in keys:
-        f = lambda v: "n/a" if v is None else f"{v:.3f}"
-        print(f"{k:26s}{f(m_own[k]):>14s}{f(m_empty[k]):>14s}")
-    print(f"(each from {a.n_samples} sampled strings; sim_to_neighbor_binders is vs known binders of {nn_name})")
-
-    # molecules table and grid
+def save_molecules(a, ev_own, ref, out_dir, name):
+    """Write the molecule table and grid; return the picked [(smiles, qed)]."""
     df = pd.DataFrame(ev_own)
+    if not len(df):
+        return []
     df.insert(0, "novel", ~df["smiles"].isin(ref))
     cols = ["smiles", "novel", "qed", "sa_score", "mol_wt", "logp", "hbd", "hba", "tpsa", "lipinski_violations", "ring_sane"]
     df[cols].round(3).sort_values("qed", ascending=False).to_csv(
-        os.path.join(a.out_dir, "custom_protein_molecules.csv"), index=False)
+        os.path.join(out_dir, "custom_protein_molecules.csv"), index=False)
     cand = sorted([e for e in ev_own if e["smiles"] not in ref and is_drug_like(e) and e["sa_score"] is not None],
                   key=lambda e: -e["qed"])
     fpg = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
@@ -217,19 +242,129 @@ def main():
         opts.bondLineWidth = 2
         img = Draw.MolsToGridImage([Chem.MolFromSmiles(e["smiles"]) for e in picked], molsPerRow=4,
                                    subImgSize=(480, 360), drawOptions=opts,
-                                   legends=[f"{i + 1}. {a.name[:16]} | QED {e['qed']:.2f} | SA {e['sa_score']:.1f}"
+                                   legends=[f"{i + 1}. {name[:16]} | QED {e['qed']:.2f} | SA {e['sa_score']:.1f}"
                                             for i, e in enumerate(picked)])
-        img.save(os.path.join(a.out_dir, "custom_protein_grid.png"))
+        img.save(os.path.join(out_dir, "custom_protein_grid.png"))
     else:
-        print("no novel drug-like molecule to draw; raise --n-samples")
+        print("  no novel drug-like molecule to draw; raise --n-samples")
+    return [(e["smiles"], e["qed"]) for e in picked]
 
-    summary = {"protein_name": a.name, "length": len(seq), "nearest_training_protein": nn_name,
-               "similarity_to_training": round(sim, 4), "max_similarity": a.max_similarity,
-               "similar_to_training": bool(similar), "this_protein": m_own, "no_protein": m_empty,
-               "n_samples": a.n_samples, "temperature": a.temperature, "top_k": a.top_k, "seed": a.seed}
-    with open(os.path.join(a.out_dir, "custom_protein_summary.json"), "w") as fh:
-        json.dump(summary, fh, indent=2)
-    print("saved to", a.out_dir)
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run-dir", required=True, help="run directory with best.pt and train_smiles.txt")
+    ap.add_argument("--train-csv", required=True, help="pairs_train.csv the model was trained on (sequence, smiles)")
+    ap.add_argument("--protein", help="one amino-acid sequence (one letter codes); label it with --name")
+    ap.add_argument("--name", default=None, help="label for --protein")
+    ap.add_argument("--fasta", help="FASTA file; every record is run")
+    ap.add_argument("--proteins-csv", help="CSV with a 'sequence' column and an optional 'name' column")
+    ap.add_argument("--random-length", type=int, help="also make random sequences of this length (not real proteins)")
+    ap.add_argument("--n-random", type=int, default=1, help="how many random sequences with --random-length")
+    ap.add_argument("--max-similarity", type=float, default=0.5, help="skip proteins at or above this 3-mer cosine")
+    ap.add_argument("--force", action="store_true", help="run proteins even if similar to the training set")
+    ap.add_argument("--esm-model", default=None, help="local ESM-2 directory (ESM-conditioned runs)")
+    ap.add_argument("--device", default=None)
+    ap.add_argument("--out-dir", default="experiments/results/custom_proteins")
+    ap.add_argument("--results-file", default=None,
+                    help="the ONE append-only CSV all proteins are logged to (default <out-dir>/custom_protein_results.csv)")
+    ap.add_argument("--n-samples", type=int, default=500)
+    ap.add_argument("--n-molecules", type=int, default=12, help="molecules in each grid image / top_smiles list")
+    ap.add_argument("--temperature", type=float, default=0.8)
+    ap.add_argument("--top-k", type=int, default=20)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--threads", type=int, default=2)
+    a = ap.parse_args()
+    if not (a.protein or a.fasta or a.proteins_csv or a.random_length):
+        ap.error("give at least one of --protein, --fasta, --proteins-csv, --random-length")
+    torch.set_num_threads(a.threads)
+    os.makedirs(a.out_dir, exist_ok=True)
+    results_file = a.results_file or os.path.join(a.out_dir, "custom_protein_results.csv")
+    device = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    run_id = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    queries = collect_queries(a)
+    bad_all = []
+    for name, seq in queries:
+        bad = sorted(set(seq) - set("ACDEFGHIKLMNPQRSTVWYXBZUO"))
+        if len(seq) < 30 or bad:
+            bad_all.append(f"{name}: length {len(seq)}, bad characters {bad}")
+    if bad_all:
+        raise SystemExit("not usable protein sequences (need at least 30 amino acids, one-letter code):\n  "
+                         + "\n  ".join(bad_all))
+
+    ref_df = pd.read_csv(a.train_csv, dtype=str).dropna(subset=["sequence", "smiles"])
+    n_train = ref_df["sequence"].nunique()
+    model, pv, sv = load_checkpoint(os.path.join(a.run_dir, "best.pt"), device)
+    ref = read_set(os.path.join(a.run_dir, "train_smiles.txt")) | \
+        read_set(os.path.join(a.run_dir, "pretrain", "train_smiles.txt"))
+
+    def gen(protein):
+        return sample_smiles(model, pv, sv, protein, a.n_samples, temperature=a.temperature, top_k=a.top_k,
+                             batch_size=100, seed=a.seed, esm_model=a.esm_model, esm_cache_path=None)
+
+    m_empty0, ev_empty = None, None   # the no-protein control is the same for every protein: sample it once
+    n_ok = n_skipped = 0
+    print(f"{len(queries)} protein(s) to process; results are appended to {results_file}")
+    for idx, (name, seq) in enumerate(queries, 1):
+        sim, nn_name, nn_seq = nearest_training_protein(seq, ref_df)
+        similar = sim >= a.max_similarity
+        print(f"\n[{idx}/{len(queries)}] '{name}': {len(seq)} residues. Closest of {n_train} training proteins: "
+              f"{nn_name} (3-mer cosine {sim:.3f}; limit {a.max_similarity})")
+        row = {"run_id": run_id, "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
+               "protein_name": name, "length": len(seq), "sequence": seq,
+               "nearest_training_protein": nn_name, "similarity_to_training": round(sim, 4),
+               "max_similarity": a.max_similarity, "similar_to_training": bool(similar),
+               "n_samples": a.n_samples, "temperature": a.temperature, "top_k": a.top_k, "seed": a.seed,
+               "run_dir": a.run_dir}
+        if similar and not a.force:
+            print("  SKIPPED: similar to a training protein, so a good score would not show generalisation. "
+                  "Use a different protein, or --force to run it anyway (it is then labelled similar).")
+            row["status"] = "skipped_similar"
+            append_row(results_file, row)
+            n_skipped += 1
+            continue
+        if similar:
+            print("  WARNING: running with --force; the protein is SIMILAR to the training set.")
+
+        m_own, ev_own = score(gen(seq), ref)
+        if m_empty0 is None:
+            m_empty0, ev_empty = score(gen(""), ref)
+        m_empty = dict(m_empty0)
+        binders = list(ref_df.loc[ref_df["sequence"] == nn_seq, "smiles"].drop_duplicates())[:300]
+        m_own["sim_to_neighbor_binders"] = mean_best_tanimoto([e["smiles"] for e in ev_own], binders)
+        m_empty["sim_to_neighbor_binders"] = mean_best_tanimoto([e["smiles"] for e in ev_empty], binders)
+
+        print(f"  {'metric':26s}{'this protein':>14s}{'no protein':>14s}")
+        for k in METRIC_KEYS:
+            f = lambda v: "n/a" if v is None else f"{v:.3f}"
+            print(f"  {k:26s}{f(m_own[k]):>14s}{f(m_empty[k]):>14s}")
+
+        out_dir = os.path.join(a.out_dir, f"{slugify(name)}_{run_id}")
+        os.makedirs(out_dir, exist_ok=False)
+        picked = save_molecules(a, ev_own, ref, out_dir, name)
+        summary = {"protein_name": name, "length": len(seq), "nearest_training_protein": nn_name,
+                   "similarity_to_training": round(sim, 4), "max_similarity": a.max_similarity,
+                   "similar_to_training": bool(similar), "this_protein": m_own, "no_protein": m_empty,
+                   "n_samples": a.n_samples, "temperature": a.temperature, "top_k": a.top_k, "seed": a.seed}
+        with open(os.path.join(out_dir, "custom_protein_summary.json"), "w") as fh:
+            json.dump(summary, fh, indent=2)
+
+        row.update({k: m_own.get(k) for k in METRIC_KEYS})
+        row.update({"empty_" + k: m_empty.get(k) for k in METRIC_KEYS})
+        row.update({"status": "ok_similar_forced" if similar else "ok", "output_dir": out_dir,
+                    "top_smiles": ";".join(s for s, _ in picked),
+                    "top_qed": ";".join(f"{q:.3f}" for _, q in picked)})
+        append_row(results_file, row)
+        n_ok += 1
+        print(f"  logged to {results_file}; files in {out_dir}")
+
+    print(f"\nthis run: {n_ok} protein(s) scored, {n_skipped} skipped as similar. All rows so far in {results_file}:")
+    if os.path.exists(results_file):
+        done = pd.read_csv(results_file, dtype=str)
+        ok_total = int(done["status"].str.startswith("ok").sum())
+        print(f"  {len(done)} rows, {ok_total} scored proteins ({done.loc[done['status'].str.startswith('ok'), 'protein_name'].nunique()} distinct)")
+    if n_ok == 0:
+        sys.exit(2)
 
 
 if __name__ == "__main__":

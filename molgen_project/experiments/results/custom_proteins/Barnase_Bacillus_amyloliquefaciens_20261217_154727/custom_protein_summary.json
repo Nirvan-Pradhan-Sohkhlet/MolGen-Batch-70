@@ -1,0 +1,36 @@
+{
+  "protein_name": "Barnase_Bacillus_amyloliquefaciens",
+  "length": 110,
+  "nearest_training_protein": "Replicase polyprotein 1ab",
+  "similarity_to_training": 0.1116,
+  "max_similarity": 0.5,
+  "similar_to_training": false,
+  "this_protein": {
+    "n_generated": 500,
+    "validity": 0.99,
+    "uniqueness": 1.0,
+    "novelty": 0.9212121212121213,
+    "drug_like": 0.6808080808080809,
+    "mean_qed": 0.512818883613414,
+    "mean_sa": 2.8172848761031912,
+    "ring_sane": 0.9858585858585859,
+    "lipinski_ok": 0.896969696969697,
+    "sim_to_neighbor_binders": 0.1401775057917051
+  },
+  "no_protein": {
+    "n_generated": 500,
+    "validity": 0.998,
+    "uniqueness": 1.0,
+    "novelty": 0.8797595190380761,
+    "drug_like": 0.6633266533066132,
+    "mean_qed": 0.4858817811102583,
+    "mean_sa": 2.959393218863163,
+    "ring_sane": 0.9879759519038076,
+    "lipinski_ok": 0.811623246492986,
+    "sim_to_neighbor_binders": 0.142667224443772
+  },
+  "n_samples": 500,
+  "temperature": 0.8,
+  "top_k": 20,
+  "seed": 0
+}

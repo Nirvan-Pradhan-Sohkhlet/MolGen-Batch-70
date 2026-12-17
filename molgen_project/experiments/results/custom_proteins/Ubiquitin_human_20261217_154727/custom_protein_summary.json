@@ -1,0 +1,36 @@
+{
+  "protein_name": "Ubiquitin_human",
+  "length": 76,
+  "nearest_training_protein": "Utrophin",
+  "similarity_to_training": 0.1199,
+  "max_similarity": 0.5,
+  "similar_to_training": false,
+  "this_protein": {
+    "n_generated": 500,
+    "validity": 0.958,
+    "uniqueness": 1.0,
+    "novelty": 0.9791231732776617,
+    "drug_like": 0.6722338204592901,
+    "mean_qed": 0.5056673012351172,
+    "mean_sa": 2.5789665914729367,
+    "ring_sane": 0.9874739039665971,
+    "lipinski_ok": 0.8705636743215032,
+    "sim_to_neighbor_binders": 0.16424086797862802
+  },
+  "no_protein": {
+    "n_generated": 500,
+    "validity": 0.998,
+    "uniqueness": 1.0,
+    "novelty": 0.8797595190380761,
+    "drug_like": 0.6633266533066132,
+    "mean_qed": 0.4858817811102583,
+    "mean_sa": 2.959393218863163,
+    "ring_sane": 0.9879759519038076,
+    "lipinski_ok": 0.811623246492986,
+    "sim_to_neighbor_binders": 0.16614805520985204
+  },
+  "n_samples": 500,
+  "temperature": 0.8,
+  "top_k": 20,
+  "seed": 0
+}
