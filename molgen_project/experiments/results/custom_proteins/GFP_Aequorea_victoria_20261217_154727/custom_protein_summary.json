@@ -1,0 +1,36 @@
+{
+  "protein_name": "GFP_Aequorea_victoria",
+  "length": 238,
+  "nearest_training_protein": "Replicase polyprotein 1ab",
+  "similarity_to_training": 0.1536,
+  "max_similarity": 0.5,
+  "similar_to_training": false,
+  "this_protein": {
+    "n_generated": 500,
+    "validity": 0.996,
+    "uniqueness": 0.9959839357429718,
+    "novelty": 0.9375,
+    "drug_like": 0.5362903225806451,
+    "mean_qed": 0.42987531407878365,
+    "mean_sa": 2.8153167166892388,
+    "ring_sane": 0.9778225806451613,
+    "lipinski_ok": 0.7842741935483871,
+    "sim_to_neighbor_binders": 0.2492677751008229
+  },
+  "no_protein": {
+    "n_generated": 500,
+    "validity": 0.998,
+    "uniqueness": 1.0,
+    "novelty": 0.8797595190380761,
+    "drug_like": 0.6633266533066132,
+    "mean_qed": 0.4858817811102583,
+    "mean_sa": 2.959393218863163,
+    "ring_sane": 0.9879759519038076,
+    "lipinski_ok": 0.811623246492986,
+    "sim_to_neighbor_binders": 0.22984726318452386
+  },
+  "n_samples": 500,
+  "temperature": 0.8,
+  "top_k": 20,
+  "seed": 0
+}
